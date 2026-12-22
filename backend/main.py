@@ -6,9 +6,48 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from starlette.concurrency import run_in_threadpool
 
-from database import initialize_database, insert_submission
+from database import (
+    get_submission_content,
+    initialize_database,
+    insert_submission,
+    save_summary,
+    save_summary_failure,
+    set_summary_pending,
+)
+from summarizer import SummarizationUnavailableError, summarize_text
 
 MAX_BYTES = 10 * 1024 * 1024
+
+
+async def summarize_saved_submission(submission_id: int) -> str:
+    await run_in_threadpool(set_summary_pending, submission_id)
+
+    submission = await run_in_threadpool(
+        get_submission_content,
+        submission_id,
+    )
+    
+
+    if submission is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Saved submission could not be found.",
+        )
+
+    try:
+        summary = await summarize_text(submission["content"])
+        await run_in_threadpool(save_summary, submission_id, summary)
+        return summary
+    except Exception as error:
+        message = str(error) or error.__class__.__name__
+
+        await run_in_threadpool(
+            save_summary_failure,
+            submission_id,
+            message,
+        )
+
+        raise
 
 
 @asynccontextmanager
@@ -81,6 +120,21 @@ async def submit_text(
             content=text,
         )
 
+        try:
+            summary = await summarize_saved_submission(saved["id"])
+        except SummarizationUnavailableError as error:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Submission was saved but summarization is unavailable."
+                ),
+            ) from error
+        except Exception as error:
+            raise HTTPException(
+                status_code=502,
+                detail="Submission was saved but summarization failed.",
+            ) from error
+
         return {
             "characters": len(text),
             "source": "text",
@@ -90,6 +144,10 @@ async def submit_text(
                 "table": "submissions",
                 "id": saved["id"],
                 "created_at": saved["created_at"],
+            },
+            "summary": {
+                "status": "completed",
+                "text": summary,
             },
         }
 
@@ -129,6 +187,19 @@ async def submit_text(
         content=decoded_text,
     )
 
+    try:
+        summary = await summarize_saved_submission(saved["id"])
+    except SummarizationUnavailableError as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Submission was saved but summarization is unavailable.",
+        ) from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=502,
+            detail="Submission was saved but summarization failed.",
+        ) from error
+
     return {
         "characters": len(decoded_text),
         "source": "file",
@@ -138,5 +209,9 @@ async def submit_text(
             "table": "submissions",
             "id": saved["id"],
             "created_at": saved["created_at"],
+        },
+        "summary": {
+            "status": "completed",
+            "text": summary,
         },
     }

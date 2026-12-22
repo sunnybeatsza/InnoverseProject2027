@@ -8,6 +8,7 @@ function TextForm() {
     const [message, setMessage] = useState("");
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [submittedMessage, setSubmittedMessage] = useState("");
+    const [summary, setSummary] = useState("");
     const [error, setError] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -101,16 +102,22 @@ function TextForm() {
                 return;
             }
 
-            const savedId =
-                typeof result?.write?.id === "number"
-                    ? result.write.id
+            const writeStatus =
+                result?.write?.status === "inserted"
+                    ? "Saved"
+                    : "Received";
+
+            const summary =
+                typeof result?.summary?.text === "string"
+                    ? result.summary.text
                     : null;
 
             setSubmittedMessage(
-                savedId !== null
-                    ? `Saved submission #${savedId}: received ${result.characters} characters from ${result.source}.`
-                    : `Received ${result.characters} characters from ${result.source}.`
+                `${writeStatus} submission #${result.write.id}: ` +
+                `${result.characters} characters from ${result.source}.`
             );
+
+            setSummary(summary ?? "");
         } catch {
             setError("Could not contact the server.");
         } finally {
