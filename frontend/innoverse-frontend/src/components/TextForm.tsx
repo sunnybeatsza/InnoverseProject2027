@@ -101,8 +101,15 @@ function TextForm() {
                 return;
             }
 
+            const savedId =
+                typeof result?.write?.id === "number"
+                    ? result.write.id
+                    : null;
+
             setSubmittedMessage(
-                `Received ${result.characters} characters from ${result.source}.`
+                savedId !== null
+                    ? `Saved submission #${savedId}: received ${result.characters} characters from ${result.source}.`
+                    : `Received ${result.characters} characters from ${result.source}.`
             );
         } catch {
             setError("Could not contact the server.");
